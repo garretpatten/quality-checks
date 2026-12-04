@@ -89,38 +89,12 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           # shellcheck source=.github/scripts/qc-resolve-base.sh
           source "${QC_SCRIPTS}/qc-resolve-base.sh"
-
-          mapfile -t remote_urls < <(
-            printf '%s\n' "${QC_URLS}" |
-              sed '/^[[:space:]]*$/d' || true
-          )
-
-          mapfile -t extra_html < <(
-            printf '%s\n' "${QC_LOCAL_HTML_PATHS}" |
-              sed '/^[[:space:]]*$/d' || true
-          )
-
-          mapfile -t changed_html < <(
-            git diff --name-only --diff-filter=ACMR "${BASE_REF}"...HEAD |
-              grep -E '\.html?$' |
-              "${QC_SCRIPTS}/qc-filter-changed-paths.sh" || true
-          )
-
-          html_paths=()
-          for path in "${extra_html[@]}" "${changed_html[@]}"; do
-            [[ -z "${path}" ]] && continue
-            [[ -f "${path}" ]] || continue
-            html_paths+=( "${path}" )
-          done
-
-          # shellcheck source=.github/scripts/qc-write-multiline-output.sh
-          source "${QC_SCRIPTS}/qc-write-multiline-output.sh"
-          qc_write_multiline_output remote_urls "${remote_urls[@]}"
-          qc_write_multiline_output html_paths "${html_paths[@]}"
-          {
-            printf 'remote_count=%s\n' "${#remote_urls[@]}"
-            printf 'html_count=%s\n' "${#html_paths[@]}"
-          } >> "$GITHUB_OUTPUT"
+          # Fragments (target lists and counts) are never interpolated
+          # into this script; they flow through GITHUB_OUTPUT into job
+          # env (issue #37 C1/S1, issue #46).
+          # shellcheck source=.github/scripts/qc-collect-audit-targets.sh
+          source "${QC_SCRIPTS}/qc-collect-audit-targets.sh"
+          qc_collect_audit_targets >> "$GITHUB_OUTPUT"
 
     outputs:
       remote_urls: ${{ steps.targets.outputs.remote_urls }}

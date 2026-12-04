@@ -37,6 +37,11 @@ qc_classify_changed() {
 	local -a prose_files=() editorconfig_files=()
 
 	local file
+	# Extension matching is case-sensitive by design: uppercase aliases
+	# like .MD or .JS route to no tool beyond editorconfig, so odd
+	# casing cannot silently enable a linter built for another
+	# ecosystem. Rename files instead of widening the match. Pinned by
+	# tests/github-scripts/qc-classify-changed.bats (issue #46).
 	for file in ${changed[@]+"${changed[@]}"}; do
 		editorconfig_files+=("${file}")
 		case "${file}" in
