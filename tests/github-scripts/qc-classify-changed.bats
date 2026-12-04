@@ -28,6 +28,30 @@ assert_count() {
 	assert_equal "${actual}" "${expected}"
 }
 
+# Print the <list>_files heredoc body from a classify log.
+list_files() {
+	local log="$1" list="$2"
+	awk -v key="^${list}_files<<" '
+		!inside && $0 ~ key { inside = 1; next }
+		inside && /^QC_EOF_/ { inside = 0; next }
+		inside { print }
+	' "${log}"
+}
+
+assert_list_contains() {
+	local log="$1" list="$2" file="$3"
+	if ! list_files "${log}" "${list}" | grep -Fxq -- "${file}"; then
+		fail "${list}_files does not contain '${file}':"$'\n'"$(list_files "${log}" "${list}")"
+	fi
+}
+
+refute_list_contains() {
+	local log="$1" list="$2" file="$3"
+	if list_files "${log}" "${list}" | grep -Fxq -- "${file}"; then
+		fail "${list}_files unexpectedly contains '${file}'"
+	fi
+}
+
 @test "qc_classify_changed emits zero counts and no heredocs for no paths" {
 	local log="${SANDBOX}/out.log"
 	classify_logged "${log}"
@@ -121,4 +145,108 @@ assert_count() {
 	heredocs="$(grep -c '_files<<' "${log}")"
 	# ruff (main.py); markdownlint, prettier, prose, editorconfig (README.md)
 	assert_equal "${heredocs}" 5
+}
+
+@test "qc_classify_changed routes prose alias extensions per file" {
+	local log="${SANDBOX}/out.log"
+	classify_logged "${log}" page.htm notes.text spec.asciidoc
+	assert_count "${log}" prose 3
+	assert_list_contains "${log}" prose page.htm
+	assert_list_contains "${log}" prose notes.text
+	assert_list_contains "${log}" prose spec.asciidoc
+	assert_count "${log}" markdownlint 0
+	assert_count "${log}" prettier 0
+}
+
+@test "qc_classify_changed routes .cts .mts .cjs variants per file" {
+	local log="${SANDBOX}/out.log"
+	classify_logged "${log}" driver.cts app.mts loader.cjs
+	assert_count "${log}" eslint 3
+	assert_count "${log}" prettier 3
+	assert_list_contains "${log}" eslint driver.cts
+	assert_list_contains "${log}" eslint app.mts
+	assert_list_contains "${log}" eslint loader.cjs
+	assert_list_contains "${log}" prettier driver.cts
+	assert_list_contains "${log}" prettier app.mts
+	assert_list_contains "${log}" prettier loader.cjs
+}
+
+@test "qc_classify_changed routes .github/workflows .yml to actionlint" {
+	local log="${SANDBOX}/out.log"
+	classify_logged "${log}" \
+		.github/workflows/ci.yml \
+		.github/workflows/ci.yaml \
+		dep.yml \
+		dep.yaml
+	assert_count "${log}" actionlint 2
+	assert_list_contains "${log}" actionlint .github/workflows/ci.yml
+	assert_list_contains "${log}" actionlint .github/workflows/ci.yaml
+	refute_list_contains "${log}" actionlint dep.yml
+	refute_list_contains "${log}" actionlint dep.yaml
+	assert_count "${log}" yaml 4
+}
+
+@test "qc_classify_changed routes Dockerfile case variants per file" {
+	local log="${SANDBOX}/out.log"
+	local -a variants=(
+		Dockerfile
+		dockerfile
+		api/Dockerfile
+		api/dockerfile
+		Dockerfile.dev
+		dockerfile.dev
+		api/Dockerfile.prod
+		graphql.dockerfile
+		build.Dockerfile
+	)
+	classify_logged "${log}" "${variants[@]}"
+	assert_count "${log}" docker 9
+	local variant
+	for variant in "${variants[@]}"; do
+		assert_list_contains "${log}" docker "${variant}"
+	done
+}
+
+@test "qc_classify_changed matches any dotted Dockerfile suffix" {
+	# [Dd]ockerfile.* catches every dotted suffix (Dockerfile.j2
+	# included); the cost is that dotted near-misses also route to
+	# Hadolint — pinning actual behavior.
+	local log="${SANDBOX}/out.log"
+	classify_logged "${log}" Dockerfile.j2
+	assert_count "${log}" docker 1
+	assert_list_contains "${log}" docker Dockerfile.j2
+}
+
+@test "qc_classify_changed anchors Dockerfile matching on exact names" {
+	local log="${SANDBOX}/out.log"
+	classify_logged "${log}" \
+		Dockerfilex \
+		dockerfilez \
+		myDockerfile \
+		DOCKERFILE \
+		Dockerfile.md
+	assert_count "${log}" docker 0
+	# Undotted suffixes, embedded names, and all-caps do not match; a
+	# real extension wins its earlier pattern first.
+	assert_count "${log}" markdownlint 1
+	assert_list_contains "${log}" markdownlint Dockerfile.md
+}
+
+@test "qc_classify_changed routes uppercase extensions to no tool" {
+	# Pinned decision (issue #46): extension matching is case-sensitive;
+	# .MD/.JS/.YAML route nowhere beyond editorconfig, so odd casing
+	# cannot silently enable a linter. Rename the file instead.
+	local log="${SANDBOX}/out.log"
+	classify_logged "${log}" README.MD app.JS config.YAML
+	assert_count "${log}" editorconfig 3
+	assert_count "${log}" markdownlint 0
+	assert_count "${log}" eslint 0
+	assert_count "${log}" prettier 0
+	assert_count "${log}" yaml 0
+	assert_count "${log}" prose 0
+	# editorconfig tracks every file; no other list may start.
+	assert_equal "$(grep -c '_files<<' "${log}")" 1
+	if ! grep -q '^editorconfig_files<<' "${log}"; then
+		fail 'only the editorconfig list may be non-empty'
+	fi
 }

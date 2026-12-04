@@ -73,9 +73,18 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           # shellcheck source=.github/scripts/qc-resolve-base.sh
           source "${QC_SCRIPTS}/qc-resolve-base.sh"
+          # A failed diff must fail loudly: swallowing it would emit
+          # zero counts, skip every tool job, and report a false pass
+          # (issue #46).
+          if ! changed_raw="$(
+            git diff --name-only --diff-filter=ACMR "${BASE_REF}"...HEAD
+          )"; then
+            echo "::error::git diff against ${BASE_REF} failed." >&2
+            exit 1
+          fi
           mapfile -t CHANGED < <(
-            git diff --name-only --diff-filter=ACMR "${BASE_REF}"...HEAD |
-              "${QC_SCRIPTS}/qc-filter-changed-paths.sh" || true
+            printf '%s\n' "${changed_raw}" |
+              "${QC_SCRIPTS}/qc-filter-changed-paths.sh"
           )
           # shellcheck source=.github/scripts/qc-classify-changed.sh
           source "${QC_SCRIPTS}/qc-classify-changed.sh"

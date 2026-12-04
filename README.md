@@ -174,7 +174,7 @@ files, vendor and build-output paths excluded) and classifies each path:
 | `.toml`                                                     | Taplo                         |
 | `Dockerfile`, `*.dockerfile`                                | Hadolint                      |
 | `.go`                                                       | golangci-lint                 |
-| `.github/workflows/*.yaml`                                  | actionlint                    |
+| `.github/workflows/*.yaml` `.yml`                           | actionlint                    |
 | `.lua`                                                      | StyLua                        |
 | `.txt` `.rst` `.adoc` `.html`, `LICENSE`/`COPYING`/`NOTICE` | typos                         |
 | any changed file                                            | EditorConfig                  |
@@ -344,7 +344,7 @@ to `master`.
 tests/
 ├── scripts/*.bats          # scripts/lint-changed.sh
 ├── github-scripts/*.bats   # .github/scripts/qc-*.sh
-├── workflows/*.bats        # reusable workflow helper-path contract
+├── workflows/*.bats        # workflow contracts: helper paths, detect-output consistency, enforcer
 ├── helpers/setup.bash      # sandbox, stubs, fixture git repos
 ├── stubs/                  # fake npm, npx, shfmt, curl, …
 └── fixtures/               # changed-path lists, typo config, sample YAML

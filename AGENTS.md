@@ -40,6 +40,7 @@ metadata, CI and quality, and exceptions.
 | `.github/workflows/accessibility-checks.yaml` | Reusable axe + Lighthouse workflow                               |
 | `.github/workflows/test-workflow.yaml`        | Self-test on PRs, pushes, and a weekly schedule                  |
 | `.github/scripts/qc-classify-changed.sh`      | Classify changed paths into per-tool lists (detect job)          |
+| `.github/scripts/qc-collect-audit-targets.sh` | Collect axe/Lighthouse targets (a11y detect job)                 |
 | `.github/scripts/qc-resolve-base.sh`          | Shared diff-base resolution (auto-detect + warning fallbacks)    |
 | `.github/scripts/qc-*.sh`                     | Shared helpers (path filter, typo args, axe setup, output write) |
 | `scripts/lint-changed.sh`                     | Run local linters matching changed files                         |
@@ -57,10 +58,14 @@ metadata, CI and quality, and exceptions.
 3. **Shell in workflows**: quote variables, use `env:` for `${{ inputs.* }}`,
    `needs.*.outputs.*`, and `steps.*.outputs.*` in `run:` steps (never
    interpolate untrusted or output values directly into shell).
-4. **Detection pattern**: the `detect` job (via `.github/scripts/qc-classify-changed.sh`)
-   is the single place that resolves the diff base, applies the vendor filter,
-   and classifies paths. Tool jobs gate on `needs.detect.outputs.<list>_count`
-   and receive file lists through `env:` — do not add per-job diff logic.
+4. **Detection pattern**: the `detect` job (via `.github/scripts/qc-classify-changed.sh`
+   for linters, `.github/scripts/qc-collect-audit-targets.sh` for a11y) is the single
+   place that resolves the diff base, applies the vendor filter, and classifies paths.
+   Tool jobs gate on `needs.detect.outputs.<list>_count`
+   and receive file lists through `env:` — do not add per-job diff logic, and never
+   swallow a failed `git diff` (the run must fail, not report a false pass). The
+   detect → outputs → job gates → `summary.needs` chain is pinned by
+   `tests/workflows/detect-output-consistency.bats`.
 5. **Pinned tool versions** live in one `QC_*_VERSION` env block at the top of
    each workflow; bump them deliberately via PRs (Dependabot does not manage
    `run:`-step installs).
@@ -175,15 +180,16 @@ LINT_BASE=origin/main ./scripts/lint-changed.sh
 
 ## Making changes
 
-| Task                              | Edit                                                                    |
-| --------------------------------- | ----------------------------------------------------------------------- |
-| Linter job / detection mapping    | `.github/scripts/qc-classify-changed.sh`, `quality-checks.yaml`, README |
-| Accessibility job / input         | `.github/workflows/accessibility-checks.yaml` + README                  |
-| Self-test                         | `.github/workflows/test-workflow.yaml`                                  |
-| Shell unit tests                  | `tests/`, `scripts/install-bats.sh`, `test-workflow.yaml`               |
-| Tool version pins                 | `QC_*_VERSION` env blocks in the workflow files                         |
-| Agent / contributor lint guidance | `AGENTS.md`, `CONTRIBUTING.md`, `scripts/lint-changed.sh`               |
-| Community files                   | `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue templates                    |
+| Task                              | Edit                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| Linter job / detection mapping    | `.github/scripts/qc-classify-changed.sh`, `quality-checks.yaml`, README              |
+| Accessibility job / input         | `.github/workflows/accessibility-checks.yaml`, `qc-collect-audit-targets.sh`, README |
+| Self-test                         | `.github/workflows/test-workflow.yaml`                                               |
+| Shell unit tests                  | `tests/`, `scripts/install-bats.sh`, `test-workflow.yaml`                            |
+| Workflow structure contracts      | `tests/workflows/` (helper paths, detect-output consistency, enforcer)               |
+| Tool version pins                 | `QC_*_VERSION` env blocks in the workflow files                                      |
+| Agent / contributor lint guidance | `AGENTS.md`, `CONTRIBUTING.md`, `scripts/lint-changed.sh`                            |
+| Community files                   | `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue templates                                 |
 
 ## License
 
